@@ -63,6 +63,11 @@ pub fn url_sure(u: &str) -> bool {
 }
 
 /// Nom de fichier de la release : lettres, chiffres, « . _ - » seulement (jamais de guillemet, &, %, espace...).
+fn nom_plus_recent(name: &str, actuelle: &str) -> bool {
+    let v = name.split('_').nth(1).and_then(version);
+    v.is_some() && v > version(actuelle)
+}
+
 fn nom_sur(n: &str) -> bool {
     !n.is_empty() && n.len() <= 100 && !n.contains("..") && n.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
@@ -104,6 +109,8 @@ pub fn nettoyer() {
 /// L'appelant quitte l'app ensuite ; la nouvelle version est relancée toute seule.
 pub async fn install(url: &str, name: &str, sums: &str) -> Result<(), String> {
     if !(url_sure(url) && url_sure(sums) && nom_sur(name)) { return Err("URL de mise à jour non autorisée".into()); }
+    // Anti-retour arrière : le tag n'est pas signé, mais le nom (ForgeRemote_X.Y.Z_…) est lié au SHA-256 signé.
+    if !nom_plus_recent(name, env!("CARGO_PKG_VERSION")) { return Err("version de mise à jour non plus récente : refusée".into()); }
     let c = client()?;
     let want = attendu(&sums_signees(&c, sums).await?, name).ok_or("somme SHA-256 absente de la release")?;
     let data = c.get(url).send().await.map_err(|e| e.to_string())?.bytes().await.map_err(|e| e.to_string())?;
@@ -153,6 +160,13 @@ pub async fn install(url: &str, name: &str, sums: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pas_de_retour_arriere() {
+        assert!(nom_plus_recent("ForgeRemote_0.12.0_x64-setup.exe", "0.11.0"));
+        assert!(!nom_plus_recent("ForgeRemote_0.11.0_x64-setup.exe", "0.11.0"));
+        assert!(!nom_plus_recent("ForgeRemote_0.9.9_portable.exe", "0.11.0"));
+        assert!(!nom_plus_recent("setup.exe", "0.11.0"));
+    }
     #[test]
     fn versions() {
         assert!(version("v0.10.0") > version("0.9.9"));
