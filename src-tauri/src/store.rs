@@ -42,9 +42,15 @@ pub fn valider_ip(s: &str) -> Result<Ipv4Addr, String> {
 impl Store {
     pub fn load(dir: PathBuf) -> Self {
         let path = dir.join("tvs.json");
-        let lu = crate::coffre::lire(&path);
-        let illisible = lu.is_err();
-        let tvs = lu.ok().flatten().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
+        // Indéchiffrable OU JSON abîmé : liste vide en mémoire, mais rien n'est réécrit par-dessus le fichier.
+        let (tvs, illisible) = match crate::coffre::lire(&path) {
+            Ok(None) => (Vec::new(), false),
+            Ok(Some(t)) => match serde_json::from_slice(&t) {
+                Ok(v) => (v, false),
+                Err(_) => { let _ = std::fs::copy(&path, path.with_extension("illisible.bak")); (Vec::new(), true) }
+            },
+            Err(_) => (Vec::new(), true),
+        };
         Store { path, tvs, illisible }
     }
     pub fn save(&self) -> Result<(), String> {
