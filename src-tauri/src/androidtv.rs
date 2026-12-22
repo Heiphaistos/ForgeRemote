@@ -71,17 +71,26 @@ async fn lire<S: AsyncRead + Unpin>(s: &mut S) -> Result<Vec<u8>, String> {
 fn identite() -> Result<(CertificateDer<'static>, PrivateKeyDer<'static>, Vec<u8>, Vec<u8>), String> {
     let dir = DIR.get().ok_or("dossier de données non initialisé")?;
     let (kf, cf) = (dir.join("atv-key.der"), dir.join("atv-cert.der"));
-    let cle_der = match (crate::coffre::lire(&kf)?, cf.exists()) {
+    let lue = crate::coffre::lire(&kf)?;
+    let cle_der = match (lue, cf.exists()) {
         (Some(k), true) => k,
-        _ => {
-            let k = RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).map_err(|e| e.to_string())?;
-            let der = k.to_pkcs8_der().map_err(|e| e.to_string())?.as_bytes().to_vec();
+        (lue, _) => {
+            // Clé lisible mais certificat absent : le certificat est refait avec la MÊME clé (les TV appairées la
+            // reconnaissent encore). Clé neuve seulement s'il n'y en avait pas.
+            let der = match lue {
+                Some(k) => k,
+                None => {
+                    let k = RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).map_err(|e| e.to_string())?;
+                    let der = k.to_pkcs8_der().map_err(|e| e.to_string())?.as_bytes().to_vec();
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                    std::fs::write(&kf, crate::coffre::proteger(&der)?).map_err(|e| e.to_string())?; // clé privée chiffrée au repos
+                    der
+                }
+            };
             let kp = rcgen::KeyPair::try_from(der.as_slice()).map_err(|e| e.to_string())?;
             let mut p = rcgen::CertificateParams::new(vec![]).map_err(|e| e.to_string())?;
             p.distinguished_name.push(rcgen::DnType::CommonName, "ForgeRemote");
             let cert = p.self_signed(&kp).map_err(|e| e.to_string())?;
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            std::fs::write(&kf, crate::coffre::proteger(&der)?).map_err(|e| e.to_string())?; // clé privée chiffrée au repos
             std::fs::write(&cf, cert.der().as_ref()).map_err(|e| e.to_string())?;
             der
         }

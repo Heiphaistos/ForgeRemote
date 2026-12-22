@@ -48,12 +48,18 @@ pub fn lire(p: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
 /// Copie d'un fichier qu'on va remplacer faute de pouvoir le lire, nommée d'après son contenu : chaque version
 /// différente est gardée, la même n'est copiée qu'une fois. Erreur si la copie échoue (l'appelant n'écrit alors rien).
 pub fn garder_copie(p: &std::path::Path) -> Result<std::path::PathBuf, String> {
-    use std::hash::{Hash, Hasher};
+    use sha2::Digest;
     let b = std::fs::read(p).map_err(|e| e.to_string())?;
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    b.hash(&mut h);
-    let bak = p.with_extension(format!("illisible-{:016x}.bak", h.finish()));
-    if !bak.exists() { std::fs::write(&bak, &b).map_err(|e| e.to_string())?; }
+    let h = sha2::Sha256::digest(&b);
+    let nom: String = h[..12].iter().map(|x| format!("{x:02x}")).collect();
+    let bak = p.with_extension(format!("illisible-{nom}.bak"));
+    // Copie déjà là ET identique : rien à faire. Sinon (absente, ou tronquée par un arrêt brutal) : écrite à côté
+    // puis renommée, pour qu'une copie partielle ne passe jamais pour bonne.
+    if std::fs::read(&bak).ok().as_deref() != Some(&b[..]) {
+        let tmp = bak.with_extension("tmp");
+        std::fs::write(&tmp, &b).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &bak).map_err(|e| e.to_string())?;
+    }
     Ok(bak)
 }
 
