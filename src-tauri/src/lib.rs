@@ -1,5 +1,6 @@
 mod androidtv;
 mod boxfr;
+mod coffre;
 mod detect;
 mod extra;
 mod http;

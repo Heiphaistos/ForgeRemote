@@ -42,13 +42,14 @@ pub fn valider_ip(s: &str) -> Result<Ipv4Addr, String> {
 impl Store {
     pub fn load(dir: PathBuf) -> Self {
         let path = dir.join("tvs.json");
-        let tvs = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let tvs = std::fs::read(&path).ok().and_then(|b| crate::coffre::ouvrir(b).ok()).and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
         Store { path, tvs }
     }
     pub fn save(&self) -> Result<(), String> {
         if let Some(d) = self.path.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
         let tmp = self.path.with_extension("tmp"); // écriture atomique
-        std::fs::write(&tmp, serde_json::to_string_pretty(&self.tvs).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let json = serde_json::to_vec_pretty(&self.tvs).map_err(|e| e.to_string())?;
+        std::fs::write(&tmp, crate::coffre::proteger(&json)?).map_err(|e| e.to_string())?; // jetons des TV chiffrés au repos
         std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
     }
     pub fn get(&self, id: &str) -> Result<Tv, String> {

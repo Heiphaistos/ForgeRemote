@@ -71,7 +71,7 @@ async fn lire<S: AsyncRead + Unpin>(s: &mut S) -> Result<Vec<u8>, String> {
 fn identite() -> Result<(CertificateDer<'static>, PrivateKeyDer<'static>, Vec<u8>, Vec<u8>), String> {
     let dir = DIR.get().ok_or("dossier de données non initialisé")?;
     let (kf, cf) = (dir.join("atv-key.der"), dir.join("atv-cert.der"));
-    let cle_der = match (std::fs::read(&kf), std::fs::read(&cf)) {
+    let cle_der = match (std::fs::read(&kf).map_err(|e| e.to_string()).and_then(crate::coffre::ouvrir), std::fs::read(&cf)) {
         (Ok(k), Ok(_)) => k,
         _ => {
             let k = RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).map_err(|e| e.to_string())?;
@@ -81,7 +81,7 @@ fn identite() -> Result<(CertificateDer<'static>, PrivateKeyDer<'static>, Vec<u8
             p.distinguished_name.push(rcgen::DnType::CommonName, "ForgeRemote");
             let cert = p.self_signed(&kp).map_err(|e| e.to_string())?;
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            std::fs::write(&kf, &der).map_err(|e| e.to_string())?;
+            std::fs::write(&kf, crate::coffre::proteger(&der)?).map_err(|e| e.to_string())?; // clé privée chiffrée au repos
             std::fs::write(&cf, cert.der().as_ref()).map_err(|e| e.to_string())?;
             der
         }
