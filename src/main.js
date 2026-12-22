@@ -5,6 +5,8 @@ import { BT_KEYS, btAdresse, btAppareils, btSend, btText, btVisible } from "./bt
 
 const invoke = window.__TAURI__.core.invoke;
 const $ = (s) => document.querySelector(s);
+// Version affichée = celle de l'application (le texte du HTML n'est qu'un repli).
+window.__TAURI__.app.getVersion().then((v) => { $("#ver").textContent = `v${v}`; }).catch(() => {});
 const sel = $("#tv"), msg = $("#msg"), dlg = $("#dlg"), brandSel = $("#f-brand");
 let tvs = [], editing = null, grpOn = false;
 
