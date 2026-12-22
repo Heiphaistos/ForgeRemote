@@ -22,7 +22,7 @@ pub fn ouvrir(donnees: Vec<u8>) -> Result<Vec<u8>, String> {
 }
 
 /// Lit un secret : `None` si le fichier n'existe pas. Un ancien fichier en clair est rechiffré sur place.
-/// Indéchiffrable (autre compte Windows, autre PC) : copie gardée en `.illisible.bak` et erreur, pour que
+/// Indéchiffrable (autre compte Windows, autre PC) : copie gardée (`garder_copie`) et erreur, pour que
 /// l'appelant ne réécrive jamais par-dessus (clé RSA régénérée, liste de TV vidée = appairages perdus).
 pub fn lire(p: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
     let b = match std::fs::read(p) {
@@ -39,10 +39,22 @@ pub fn lire(p: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
             Ok(Some(c))
         }
         Err(e) => {
-            let _ = std::fs::copy(p, p.with_extension("illisible.bak"));
-            Err(format!("{} illisible sur ce compte ({e}) : copie gardée en .illisible.bak", p.display()))
+            let bak = garder_copie(p)?;
+            Err(format!("{} illisible sur ce compte ({e}) : copie gardée dans {}", p.display(), bak.display()))
         }
     }
+}
+
+/// Copie d'un fichier qu'on va remplacer faute de pouvoir le lire, nommée d'après son contenu : chaque version
+/// différente est gardée, la même n'est copiée qu'une fois. Erreur si la copie échoue (l'appelant n'écrit alors rien).
+pub fn garder_copie(p: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    use std::hash::{Hash, Hasher};
+    let b = std::fs::read(p).map_err(|e| e.to_string())?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    b.hash(&mut h);
+    let bak = p.with_extension(format!("illisible-{:016x}.bak", h.finish()));
+    if !bak.exists() { std::fs::write(&bak, &b).map_err(|e| e.to_string())?; }
+    Ok(bak)
 }
 
 #[cfg(windows)]
@@ -101,7 +113,11 @@ mod tests {
             let mut b = super::ENTETE.to_vec(); b.extend([1u8; 40]);
             std::fs::write(&casse, &b).unwrap();
             assert!(super::lire(&casse).is_err());
-            assert_eq!(std::fs::read(casse.with_extension("illisible.bak")).unwrap(), b);
+            assert!(super::lire(&casse).is_err());
+            let copies: Vec<_> = std::fs::read_dir(&d).unwrap().flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("b.illisible-")).collect();
+            assert_eq!(copies.len(), 1, "même contenu illisible : une seule copie");
+            assert_eq!(std::fs::read(copies[0].path()).unwrap(), b);
         }
         let _ = std::fs::remove_dir_all(&d);
     }

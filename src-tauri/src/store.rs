@@ -42,20 +42,21 @@ pub fn valider_ip(s: &str) -> Result<Ipv4Addr, String> {
 impl Store {
     pub fn load(dir: PathBuf) -> Self {
         let path = dir.join("tvs.json");
-        // Indéchiffrable OU JSON abîmé : liste vide en mémoire, mais rien n'est réécrit par-dessus le fichier.
+        // Indéchiffrable OU JSON abîmé : copie gardée (coffre::garder_copie), puis liste vide utilisable (on peut
+        // réappairer). Écriture refusée seulement si la copie n'a pas pu être faite.
         let (tvs, illisible) = match crate::coffre::lire(&path) {
             Ok(None) => (Vec::new(), false),
             Ok(Some(t)) => match serde_json::from_slice(&t) {
                 Ok(v) => (v, false),
-                Err(_) => { let _ = std::fs::copy(&path, path.with_extension("illisible.bak")); (Vec::new(), true) }
+                Err(_) => (Vec::new(), crate::coffre::garder_copie(&path).is_err()),
             },
-            Err(_) => (Vec::new(), true),
+            Err(_) => (Vec::new(), crate::coffre::garder_copie(&path).is_err()), // copie déjà faite par lire() : simple vérification
         };
         Store { path, tvs, illisible }
     }
     pub fn save(&self) -> Result<(), String> {
         // Liste chargée vide faute de pouvoir déchiffrer : ne pas écraser les appairages existants.
-        if self.illisible { return Err("liste des TV illisible sur ce compte Windows : rien n'est enregistré (copie en tvs.illisible.bak)".into()); }
+        if self.illisible { return Err("liste des TV illisible sur ce compte Windows : rien n'est enregistré tant qu'une copie de l'ancien fichier n'a pas pu être faite".into()); }
         if let Some(d) = self.path.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
         let tmp = self.path.with_extension("tmp"); // écriture atomique
         let json = serde_json::to_vec_pretty(&self.tvs).map_err(|e| e.to_string())?;
