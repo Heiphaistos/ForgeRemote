@@ -21,6 +21,30 @@ pub fn ouvrir(donnees: Vec<u8>) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Lit un secret : `None` si le fichier n'existe pas. Un ancien fichier en clair est rechiffré sur place.
+/// Indéchiffrable (autre compte Windows, autre PC) : copie gardée en `.illisible.bak` et erreur, pour que
+/// l'appelant ne réécrive jamais par-dessus (clé RSA régénérée, liste de TV vidée = appairages perdus).
+pub fn lire(p: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
+    let b = match std::fs::read(p) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    let en_clair = !b.starts_with(ENTETE);
+    match ouvrir(b) {
+        Ok(c) => {
+            if en_clair {
+                if let Ok(chiffre) = proteger(&c) { let _ = std::fs::write(p, chiffre); }
+            }
+            Ok(Some(c))
+        }
+        Err(e) => {
+            let _ = std::fs::copy(p, p.with_extension("illisible.bak"));
+            Err(format!("{} illisible sur ce compte ({e}) : copie gardée en .illisible.bak", p.display()))
+        }
+    }
+}
+
 #[cfg(windows)]
 mod dpapi {
     use std::ffi::c_void;
@@ -61,5 +85,24 @@ mod tests {
         assert_eq!(super::ouvrir(b"{\"a\":1}".to_vec()).unwrap(), b"{\"a\":1}");
         #[cfg(windows)]
         assert!(!super::proteger(b"secret").unwrap().windows(6).any(|w| w == b"secret"));
+    }
+
+    #[test]
+    fn lire_rechiffre_le_clair_et_garde_l_illisible() {
+        let d = std::env::temp_dir().join(format!("fr-coffre-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (clair, casse) = (d.join("a.json"), d.join("b.json"));
+        assert_eq!(super::lire(&d.join("absent")).unwrap(), None);
+        std::fs::write(&clair, b"{}").unwrap();
+        assert_eq!(super::lire(&clair).unwrap().unwrap(), b"{}");
+        #[cfg(windows)]
+        {
+            assert!(std::fs::read(&clair).unwrap().starts_with(super::ENTETE), "rechiffré sur place");
+            let mut b = super::ENTETE.to_vec(); b.extend([1u8; 40]);
+            std::fs::write(&casse, &b).unwrap();
+            assert!(super::lire(&casse).is_err());
+            assert_eq!(std::fs::read(casse.with_extension("illisible.bak")).unwrap(), b);
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

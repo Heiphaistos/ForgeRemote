@@ -29,7 +29,7 @@ pub fn power_valide(p: Option<String>) -> Result<String, String> {
     match p.as_deref() { None | Some("") | Some("auto") => Ok("auto".into()), Some("wifi") => Ok("wifi".into()), Some("ir") => Ok("ir".into()), _ => Err("mode marche/arrêt inconnu".into()) }
 }
 
-pub struct Store { path: PathBuf, pub tvs: Vec<Tv> }
+pub struct Store { path: PathBuf, pub tvs: Vec<Tv>, illisible: bool }
 
 /// IP privée uniquement : empêche d'envoyer quoi que ce soit hors du réseau local.
 pub fn valider_ip(s: &str) -> Result<Ipv4Addr, String> {
@@ -42,10 +42,14 @@ pub fn valider_ip(s: &str) -> Result<Ipv4Addr, String> {
 impl Store {
     pub fn load(dir: PathBuf) -> Self {
         let path = dir.join("tvs.json");
-        let tvs = std::fs::read(&path).ok().and_then(|b| crate::coffre::ouvrir(b).ok()).and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
-        Store { path, tvs }
+        let lu = crate::coffre::lire(&path);
+        let illisible = lu.is_err();
+        let tvs = lu.ok().flatten().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
+        Store { path, tvs, illisible }
     }
     pub fn save(&self) -> Result<(), String> {
+        // Liste chargée vide faute de pouvoir déchiffrer : ne pas écraser les appairages existants.
+        if self.illisible { return Err("liste des TV illisible sur ce compte Windows : rien n'est enregistré (copie en tvs.illisible.bak)".into()); }
         if let Some(d) = self.path.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
         let tmp = self.path.with_extension("tmp"); // écriture atomique
         let json = serde_json::to_vec_pretty(&self.tvs).map_err(|e| e.to_string())?;

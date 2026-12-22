@@ -71,8 +71,8 @@ async fn lire<S: AsyncRead + Unpin>(s: &mut S) -> Result<Vec<u8>, String> {
 fn identite() -> Result<(CertificateDer<'static>, PrivateKeyDer<'static>, Vec<u8>, Vec<u8>), String> {
     let dir = DIR.get().ok_or("dossier de données non initialisé")?;
     let (kf, cf) = (dir.join("atv-key.der"), dir.join("atv-cert.der"));
-    let cle_der = match (std::fs::read(&kf).map_err(|e| e.to_string()).and_then(crate::coffre::ouvrir), std::fs::read(&cf)) {
-        (Ok(k), Ok(_)) => k,
+    let cle_der = match (crate::coffre::lire(&kf)?, cf.exists()) {
+        (Some(k), true) => k,
         _ => {
             let k = RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).map_err(|e| e.to_string())?;
             let der = k.to_pkcs8_der().map_err(|e| e.to_string())?.as_bytes().to_vec();
